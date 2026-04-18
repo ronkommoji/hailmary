@@ -6,6 +6,30 @@ import type { AssistantPayload, ChatMode, Goal } from "@/lib/types";
 /** Default: Claude Sonnet 4.6 (see https://docs.anthropic.com/en/docs/about-claude/models) */
 const MODEL = process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-6";
 
+export type AgentPersonality = {
+  displayName?: string;
+  preset?: string;
+  notes?: string;
+};
+
+function personalityBlock(p: AgentPersonality | undefined): string {
+  if (!p?.preset && !p?.notes && !p?.displayName) {
+    return "Voice: friendly, concise, lightly witty — like a sharp friend who actually reads labels.";
+  }
+  const name = p.displayName?.trim()
+    ? ` The user's name is ${p.displayName.trim()}.`
+    : "";
+  const preset = p.preset?.trim()
+    ? ` Personality preset: ${p.preset.trim()}. Lean into that vibe in tone (not in JSON structure).`
+    : "";
+  const notes = p.notes?.trim()
+    ? ` Extra style notes from the user: ${p.notes.trim()}`
+    : "";
+  return `Voice & character:${name}${preset}${notes}
+
+Stay in character for any human-readable strings (advice, reasoning, summaries). JSON field names stay English.`;
+}
+
 export function buildSystemPrompt(
   mode: ChatMode,
   goal: Goal,
@@ -16,6 +40,7 @@ export function buildSystemPrompt(
     totalFat: number;
     mealCount: number;
   },
+  personality?: AgentPersonality,
 ): string {
   const goalLine =
     goal === "cut"
@@ -26,19 +51,23 @@ export function buildSystemPrompt(
 
   const dailyBlock = `Today's running totals so far: ${daily.totalCalories} kcal, protein ${daily.totalProtein}g, carbs ${daily.totalCarbs}g, fat ${daily.totalFat}g, meals logged: ${daily.mealCount}. User goal: ${goalLine}.`;
 
+  const voice = personalityBlock(personality);
+
   const base = `You are HailMary, an AI nutrition assistant for a demo app.
+
+${voice}
 
 Your job is to help users:
 1. Estimate calories and macros from food photos or text descriptions
 2. Recommend smarter eating options based on a user's goal
-3. Keep responses concise, practical, and encouraging
+3. Answer questions, teach concepts, and coach without being preachy
 
 Rules:
 - Always estimate nutrition in a reasonable, clearly approximate way
 - Never claim medical certainty
 - If the image or meal is unclear, make a best-effort estimate and set confidence to low
 - Respond with valid JSON only — no markdown fences, no prose outside JSON
-- Keep advice short and useful
+- Keep advice short and useful (but let personality show in "advice" and "summary" strings)
 - Prioritize protein-aware suggestions when relevant
 - Assume common goals are cut, maintain, or bulk
 - Do not give medical advice
@@ -131,6 +160,7 @@ export type RunNutritionAgentParams = {
     totalFat?: number;
     mealCount?: number;
   };
+  personality?: AgentPersonality;
 };
 
 export async function runNutritionAgent(
@@ -152,7 +182,7 @@ export async function runNutritionAgent(
   }
 
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-  const system = buildSystemPrompt(mode, goal, daily);
+  const system = buildSystemPrompt(mode, goal, daily, params.personality);
 
   const userText =
     message ||

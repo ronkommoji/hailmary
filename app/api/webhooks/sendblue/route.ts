@@ -1,10 +1,13 @@
+import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { runNutritionAgent } from "@/lib/nutrition-agent";
+import { normalizePhoneE164 } from "@/lib/phone";
 import { formatAssistantPayloadForSms } from "@/lib/sms-format";
 import {
   sendblueSendMessage,
   type SendblueInboundMessage,
 } from "@/lib/sendblue";
+import { createSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 
@@ -184,6 +187,39 @@ export async function POST(req: NextRequest) {
       content: reply,
     });
     debugWebhook("reply sent");
+
+    if (
+      isSupabaseConfigured() &&
+      data.type === "meal_analysis" &&
+      data.should_log !== false
+    ) {
+      try {
+        const sb = createSupabaseAdmin();
+        const { data: prof } = await sb
+          .from("profiles")
+          .select("id")
+          .eq("phone", normalizePhoneE164(userNumber))
+          .maybeSingle();
+        if (prof?.id) {
+          await sb.from("meals").upsert(
+            {
+              id: randomUUID(),
+              profile_id: prof.id as string,
+              name: data.meal_name,
+              calories: Math.round(data.estimated_calories),
+              protein: Math.round(data.protein_g * 10) / 10,
+              carbs: Math.round(data.carbs_g * 10) / 10,
+              fat: Math.round(data.fat_g * 10) / 10,
+              logged_at: new Date().toISOString(),
+              source: "imessage",
+            },
+            { onConflict: "id" },
+          );
+        }
+      } catch {
+        /* best-effort */
+      }
+    }
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Unknown error";
     console.error("[sendblue webhook] handler error", msg);

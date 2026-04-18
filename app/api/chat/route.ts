@@ -25,6 +25,11 @@ export async function POST(req: Request) {
       totalFat?: number;
       mealCount?: number;
     };
+    personality?: {
+      displayName?: string;
+      preset?: string;
+      notes?: string;
+    };
   };
 
   try {
@@ -59,6 +64,7 @@ export async function POST(req: Request) {
       imageBase64: body.imageBase64 ?? null,
       imageMediaType: body.imageMediaType ?? null,
       dailyContext: daily,
+      personality: body.personality,
     });
     return NextResponse.json({ ok: true, data });
   } catch (e) {
